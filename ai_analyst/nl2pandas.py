@@ -80,7 +80,9 @@ def ask(question: str, tables: dict[str, pd.DataFrame], llm: LLMClient | None = 
     attempts = []
     for attempt in range(max_fixes + 1):
         if out.get("cannot_answer"):
-            return {"question": question, "cannot_answer": True, "reason": out.get("reason", ""), "attempts": attempts}
+            reason = out.get("reason") or out.get("explanation") or \
+                "Питання не стосується наявних таблиць або на нього не можна відповісти з цих даних."
+            return {"question": question, "cannot_answer": True, "reason": reason, "attempts": attempts}
         code = out.get("code", "")
         try:
             result = run_code(code, tables)

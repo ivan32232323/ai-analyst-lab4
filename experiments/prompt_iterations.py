@@ -2,7 +2,7 @@
 
 v1 — «наївний»: модель отримує df.head() + df.describe() і сама шукає проблеми й рахує числа.
 v2 — профіль від pandas як текст, але без id фактів і без перевірки.
-v3 — поточний: пронумеровані факти + evidence + програмна перевірка чисел.
+v4 — поточний: пронумеровані факти + evidence + програмна перевірка чисел (+ правила v4 для EDA).
 
 Для кожної версії рахуємо, скільки чисел у відповіді моделі справді є в даних (за профілем pandas).
 Результат: docs/prompt_experiment.md
@@ -50,9 +50,9 @@ outs["v2"] = r2
 rows.append(("v2: профіль pandas, без id фактів", *score(r2), "—"))
 r3 = auto_eda(df, "users", llm=llm)
 text3 = " ".join(i.get("problem", "") + " " + i.get("insight", "") for i in r3["issues"] + r3["key_distributions"])
-outs["v3"] = json.dumps({k: r3[k] for k in ("summary", "issues", "key_distributions", "dropped")}, ensure_ascii=False, indent=1, default=str)
+outs["v4"] = json.dumps({k: r3[k] for k in ("summary", "issues", "key_distributions", "dropped")}, ensure_ascii=False, indent=1, default=str)
 n3, ok3 = score(text3)
-rows.append(("v3: факти з id + evidence + перевірка (поточний)", n3, ok3, f"відкинуто тверджень: {len(r3['dropped'])}"))
+rows.append(("v4 (поточна): факти з id + evidence + перевірка + правила v4", n3, ok3, f"відкинуто тверджень: {len(r3['dropped'])}"))
 
 md = ["# Експеримент: ітерації промпту для Auto-EDA (таблиця users)", "",
       f"Модель: `{llm.model}` ({llm.provider}). Числа в кожній відповіді звірено з профілем, порахованим pandas.", "",

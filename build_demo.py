@@ -97,10 +97,16 @@ display(manual_q4.round(3))
 display(answers[3].get('result'))
 """)
 
-md("""**Q4 — модель помилилася.** Код виконався без помилок, але відповідь неправильна:
-знаменник — *усі* тріали (а не тріали своєї платформи), і підписка мала початися теж у червні–липні.
-Ручний розрахунок: iOS ≈ 6.3 %, Android ≈ 57.1 % (модель: 3.3 % і 24.2 %). Напрям висновку («iOS значно гірше»)
-збігся, але цифри — ні. Саме тому асистент завжди показує згенерований код: помилку видно з першого рядка.""")
+md("""Q4 — найскладніше питання (частка всередині групи + фільтр за періодом). Нижче — автоматичне порівняння з ручним
+розрахунком: обидві частки моделі мають збігтися з ручними з точністю до 1 п.п.""")
+code("""
+from ai_analyst.grounding import numbers_in
+got = numbers_in(str(answers[3].get('result')))
+def found(x): return any(abs(g - x) < 0.01 or abs(g - 100 * x) < 1 for g in got)
+ok = all(found(v) for v in manual_q4['share'])
+print('Q4:', '✅ збігається з ручним розрахунком' if ok else '❌ НЕ збігається з ручним розрахунком',
+      '| вручну:', manual_q4['share'].round(3).to_dict())
+""")
 
 md("### Крайні випадки\nНелогічне питання, спроба виконати небезпечний код, порожні дані.")
 code("""
@@ -122,6 +128,15 @@ anom = explain_anomaly(ut, metric='retained_w1', date_col='registration_date',
                        dims=['platform', 'marketing_channel', 'country'], llm=llm)
 display(Markdown(report.anomaly_md(anom)))
 anom['calc']['segments'].round(3).head(12)
+""")
+
+md("### 4b. Другий випадок: конверсія trial → paid\nСічень–травень vs червень–липень, лише користувачі з тріалом. Тут зміна має бути сконцентрована в одному сегменті.")
+code("""
+anom2 = explain_anomaly(ut[ut.trial_28d == 1], metric='trial_to_paid', date_col='registration_date',
+                        baseline=('2026-01-01', '2026-05-31'), current=('2026-06-01', '2026-07-22'),
+                        dims=['platform', 'marketing_channel'], llm=llm)
+display(Markdown(report.anomaly_md(anom2)))
+anom2['calc']['segments'].round(3).head(8)
 """)
 
 md("## 5. Executive summary\nНа вхід — метрики, пораховані pandas. На вихід — текст для продакта: що сталося, чому важливо, що робити.")
@@ -151,7 +166,8 @@ def audit(name, items, dropped=()):
             'неперевірених чисел': nums}
 rows = [audit(f'EDA: {k}', v.get('issues', []) + v.get('key_distributions', []), v.get('dropped', [])) for k, v in eda.items()]
 rows.append(audit('Гіпотези', hyp['hypotheses'], hyp.get('dropped', [])))
-rows.append(audit('Аномалія', anom.get('main_drivers', []) + anom.get('not_drivers', []), anom.get('dropped', [])))
+rows.append(audit('Аномалія: retention', anom.get('main_drivers', []) + anom.get('not_drivers', []), anom.get('dropped', [])))
+rows.append(audit('Аномалія: trial→paid', anom2.get('main_drivers', []) + anom2.get('not_drivers', []), anom2.get('dropped', [])))
 rows.append(audit('Summary', summ.get('what_happened', []) + summ.get('why_it_matters', []) + summ.get('what_to_do', []),
                   summ.get('what_happened_dropped', []) + summ.get('why_it_matters_dropped', []) + summ.get('what_to_do_dropped', [])))
 display(pd.DataFrame(rows))
@@ -161,17 +177,7 @@ pd.DataFrame(llm.calls).groupby('tag').agg(calls=('seconds', 'size'), seconds=('
 
 md("""
 ## Висновки
-- **Числа рахує pandas, текст пише LLM.** Модель бачить лише пронумеровані факти; у 6 функціях жодне твердження
-  не було відкинуто, 4 числа позначено ⚠️ (у поясненні аномалії модель приписала iOS загальне падіння 48.8 п.п. — перевірка це спіймала).
-- **Асистент відтворив висновки ЛР №2:** з 2026-06-08 retention упав однаково в усіх сегментах (mix-ефект ≈ 0),
-  а trial→paid впав лише на iOS (≈56 % → 5 %), тоді як Android виріс.
-- **Що не спрацювало (локальна модель qwen2.5:7b):**
-  - EDA: проблеми названо загально, без масштабу; не помічено 30 дублікатів у `users`; порада `infer_datetime_format` застаріла.
-  - NL→pandas: Q1 і Q2 мають зайві join-и (результат правильний випадково/частково), Q4 — неправильний знаменник.
-  - Гіпотези й summary: числа правильні, але причини шаблонні («провести A/B-тест»), у summary переплутано назви місяців
-    та «retention» перекладено як «відновлення» — перевірка чисел такі помилки не ловить.
-- **Отже:** асистент прискорює рутину (профіль, пошук сигналів, чернетка тексту), але відповідальність за висновок
-  лишається на аналітику: код і факти завжди видно, ключові цифри варто перерахувати вручну.
+Див. розділ «Критичний аналіз» у README.md і порівняння версій промптів у prompts.md.
 """)
 
 

@@ -1,4 +1,4 @@
-"""Усі промпти асистента в одному місці (історія ітерацій — у prompts.md)."""
+"""Усі промпти асистента в одному місці. Поточна версія — v4 (v3 у experiments/prompt_history, історія — у prompts.md)."""
 
 BASE_RULES = """You are a careful senior product data analyst.
 Hard rules:
@@ -31,7 +31,12 @@ Return JSON:
     {{"column": "...", "insight": "one sentence about the distribution", "evidence": ["F.."]}}
   ]
 }}
-Order issues by severity. Do not report a problem that no fact shows."""
+Rules:
+- Order issues by severity. Do not report a problem that no fact shows.
+- Every fact about duplicates, future dates, mixed date formats or numbers stored as text MUST become an issue.
+- "problem" must contain the number from the fact (how many rows / which share), not just a general phrase.
+- Use the modern pandas 2.x API (e.g. pd.to_datetime(..., format="mixed")); do not suggest deprecated arguments.
+- High cardinality is expected for id columns (user_id, *_id); never report it as a problem."""
 
 # ---------------------------------------------------------------- 2. Hypotheses
 HYP_SYSTEM = BASE_RULES
@@ -48,6 +53,13 @@ Propose {n} hypotheses worth checking. A good hypothesis:
 - proposes a plausible business or technical cause;
 - says how to verify it (which data or test).
 Avoid generic advice ("improve onboarding") and avoid restating a fact without a cause.
+Match the cause and the check to the TYPE of signal:
+- a break in time that is the same in all segments -> global cause (app release, tracking/event change,
+  pricing, marketing campaign start); check: release notes and event logs around the break date;
+- a break that differs by segment -> something specific to that segment (platform build, store payment flow,
+  channel targeting); check: compare that segment before/after the date;
+- a segment that is constantly different -> audience quality or product fit; check: cohort comparison.
+Suggest an A/B test only when the cause is a product change that can be randomized.
 
 Return JSON:
 {{"hypotheses": [
@@ -67,7 +79,12 @@ Rules:
 - Do not modify the input DataFrames in place; work on copies.
 - Put the final answer into a variable named `result` (a DataFrame, Series or scalar). Keep results small (use head/nlargest for top-N).
 - Use only columns that exist in SCHEMA. Mind the exact values shown in the samples (case, spelling).
-- If the question cannot be answered from these tables, or is not a data question, set "cannot_answer" to true and explain why.
+- Join only the tables you need. `users` already has platform, country and marketing_channel per user_id.
+- A share / rate / conversion per group must use the users OF THAT GROUP as the denominator:
+  build one row per user with a 0/1 flag, then groupby(group)[flag].mean(). Never divide by an overall total.
+- Count users with nunique('user_id'), not rows, unless the question asks for events.
+- If the question cannot be answered from these tables, or is not a data question, set "cannot_answer" to true,
+  leave "code" empty and write the reason in "reason". Never put JSON fields inside "code".
 Answer ONLY with JSON:
 {{"code": "<python code>", "explanation": "how the code answers the question, in {lang}",
   "assumptions": ["assumption in {lang}", "..."], "cannot_answer": false, "reason": ""}}"""
@@ -99,8 +116,12 @@ Explain the change for a product manager. Return JSON:
   "hypothesis": "most likely cause of the change, as a testable hypothesis",
   "next_checks": ["concrete next check", "..."],
   "evidence": ["F.."]}}
-If the change is spread evenly across all segments, say so explicitly — that points to a global cause
-(release, tracking, seasonality) rather than to one segment."""
+The fact marked VERDICT was computed in code. Follow it:
+- if VERDICT says UNIFORM: the headline must say the drop is uniform across segments; "main_drivers" must be EMPTY
+  (large segments contribute more only because they are large); put the dimensions into "not_drivers";
+  the hypothesis must be a global cause (release, tracking, pricing, seasonality, traffic quality);
+- if VERDICT says CONCENTRATED: name only the segments listed in the verdict as main drivers.
+Never assign the total change (in pp) to a single segment."""
 
 # ---------------------------------------------------------------- 5. Executive summary
 SUM_SYSTEM = BASE_RULES
@@ -115,4 +136,8 @@ Return JSON:
   "what_happened": [{{"text": "...", "evidence": ["F.."]}}],
   "why_it_matters": [{{"text": "...", "evidence": ["F.."]}}],
   "what_to_do": [{{"text": "action with an owner-like verb (check, fix, test)", "evidence": ["F.."]}}]}}
+Rules:
+- The headline is about the most harmful change (largest drop of a key metric), not about growth.
+- Copy period labels exactly as they are written in the facts; never rename or shift months.
+- Terms in Ukrainian: retention = "утримання", trial = "пробний період", trial-to-paid = "конверсія з пробного в платну".
 Max 3 bullets per section, plain business language, no jargon."""

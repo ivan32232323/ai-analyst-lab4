@@ -20,7 +20,14 @@ def _dropped(res: dict) -> str:
     d = [x for k, v in res.items() if k.endswith("dropped") for x in (v or [])]
     if not d:
         return ""
-    return f"\n_Відкинуто {len(d)} твердж. моделі без посилання на реальні факти._\n"
+    size = [x for x in d if isinstance(x, dict) and x.get("_reason")]
+    out = []
+    if len(d) - len(size):
+        out.append(f"_Відкинуто {len(d) - len(size)} твердж. моделі без посилання на реальні факти._")
+    if size:
+        out.append("_Не показано як причини (зміна рівномірна, сегмент лише великий): "
+                   + ", ".join(str(x.get("segment")) for x in size) + "._")
+    return "\n" + "\n".join(out) + "\n"
 
 
 def eda_md(r: dict) -> str:
@@ -82,6 +89,11 @@ def ask_md(r: dict) -> str:
 def anomaly_md(r: dict) -> str:
     calc = r["calc"]
     out = [f"### Пояснення аномалії", "", f"**{r.get('headline', '')}**", ""]
+    v = r.get("verdict")
+    if v:
+        out += [("🟦 **Вердикт коду: зміна рівномірна в усіх сегментах** — шукати глобальну причину." if v["uniform"] else
+                 "🟧 **Вердикт коду: зміна сконцентрована в окремих сегментах:** "
+                 + ", ".join(f"{d}={l} ({x:+.0%})" for d, l, x in v["segments"][:6])), ""]
     for it in r.get("main_drivers", []):
         out.append(f"- 📌 **{it.get('segment')}** — {it.get('explanation')}{_check_note(it)}")
     for it in r.get("not_drivers", []):
